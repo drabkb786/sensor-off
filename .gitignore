@@ -1,0 +1,28 @@
+# Private signing material
+.signing/
+*.jks
+*.keystore
+*.p12
+*.pfx
+*.pem
+*.key
+password.txt
+*Private-Signing-Backup*
+
+# Generated build output and downloaded tools
+build/
+out/
+.tools/
+tooling/
+*.idsig
+__pycache__/
+*.pyc
+
+# Local machine settings
+local.properties
+.env
+.env.*
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db

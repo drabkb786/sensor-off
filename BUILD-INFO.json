@@ -1,0 +1,13 @@
+{
+  "package": "com.ayaz.callguard",
+  "version": "1.0-test",
+  "sdk_min": 29,
+  "sdk_target": 29,
+  "apk_file": "CallGuard-A15-v1.0-test.apk",
+  "apk_bytes": 45608,
+  "sha256": "7d1086bbcf8088a8c3320341f7a433009020a96bacde88b312694272633202e5",
+  "signing_certificate_sha256": "acd36b1816629d2a7db162dd1178083a330c027aa00aef578b6c815ff4398d81",
+  "local_checks": "Java/resources/DEX build, signature and alignment, manifest, 14 parser cases passed",
+  "device_tested": false,
+  "device_target": "OPPO A15 CPH2185 / ColorOS 7.2 / Android 10"
+}
