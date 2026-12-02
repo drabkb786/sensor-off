@@ -1,224 +1,210 @@
 package com.ayaz.callguard;
 
+import android.Manifest;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.ClipData;
 import android.content.ClipboardManager;
-import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
 import android.content.res.ColorStateList;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.RippleDrawable;
 import android.hardware.Sensor;
 import android.hardware.SensorEvent;
 import android.hardware.SensorEventListener;
 import android.hardware.SensorManager;
-import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
-import android.provider.Settings;
+import android.view.Gravity;
 import android.view.View;
+import android.view.WindowInsets;
 import android.view.WindowManager;
 import android.widget.Button;
-import android.widget.CheckBox;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
-import java.util.Locale;
 
 public final class MainActivity extends Activity implements SensorEventListener {
-    private static final int INK = Color.rgb(28, 45, 37);
-    private static final int MUTED = Color.rgb(85, 103, 94);
-    private static final int GREEN = Color.rgb(23, 107, 82);
+    private static final int BG = 0xff0B1019, PANEL = 0xff141F2D, INK = 0xffF2F5F9;
+    private static final int MUTED = 0xffA6B7C9, GREEN = 0xff38D9A0, EDGE = 0xff26364A;
     private static final String GRANT = "adb shell pm grant com.ayaz.callguard android.permission.DUMP";
     private final Handler handler = new Handler(Looper.getMainLooper());
     private SharedPreferences prefs;
-    private TextView status, speakerNote, sensorNote, permissionNote, diagnosticNote;
-    private Button speakerButton, pauseButton, checkButton;
-    private CheckBox bootCheckbox;
-    private SensorManager sensorManager;
+    private SensorManager manager;
     private Sensor proximity;
-    private boolean diagnosticActive, gotReading;
+    private TextView status, speakerState, sensorState, reading;
+    private Button speaker, sensors, restore, setup, test;
+    private boolean testing, gotReading;
+    private String pendingAction;
 
-    @Override public void onCreate(Bundle state) {
-        super.onCreate(state);
+    @Override public void onCreate(Bundle saved) {
+        super.onCreate(saved);
         prefs = GuardService.prefs(this);
-        sensorManager = getSystemService(SensorManager.class);
-        proximity = sensorManager.getDefaultSensor(Sensor.TYPE_PROXIMITY);
+        prefs.edit().putBoolean("resumeAfterBoot", false).apply();
+        manager = getSystemService(SensorManager.class);
+        proximity = manager == null ? null : manager.getDefaultSensor(Sensor.TYPE_PROXIMITY);
+        getWindow().setStatusBarColor(BG);
+        getWindow().setNavigationBarColor(BG);
         ScrollView scroll = new ScrollView(this);
         scroll.setFillViewport(true);
-        scroll.setBackgroundColor(Color.rgb(243, 246, 243));
-        LinearLayout root = new LinearLayout(this);
-        root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(dp(20), dp(24), dp(20), dp(30));
+        scroll.setBackgroundColor(BG);
+        LinearLayout root = column();
+        root.setPadding(dp(20),dp(24),dp(20),dp(24));
         scroll.addView(root);
         setContentView(scroll);
-        TextView eyebrow = text("CALL GUARD  /  TEST BUILD 1.0", 11, GREEN, true);
-        root.addView(eyebrow);
-        TextView title = text("Call ke waqt\nscreen ka control", 29, INK, true);
-        title.setPadding(0, dp(12), 0, dp(8)); root.addView(title);
-        root.addView(text("Ayaz ke OPPO A15 / Android 10 ke liye.\nPhone par result test karna baqi hai.", 14, MUTED, false));
-        status = text("READY", 12, GREEN, true);
-        status.setPadding(dp(14), dp(12), dp(14), dp(12));
-        status.setBackground(background(Color.rgb(224, 237, 228), 14));
-        LinearLayout.LayoutParams statusParams = new LinearLayout.LayoutParams(-1, -2); statusParams.setMargins(0, dp(20), 0, 0); root.addView(status, statusParams);
-
-        LinearLayout speakerCard = card(root);
-        speakerCard.addView(text("01  Speaker mode", 20, INK, true));
-        speakerCard.addView(paragraph("WhatsApp call ke liye loudspeaker request karta hai. Awaaz sab ko sunai de sakti hai. App ya ColorOS isay override kar sakte hain."));
-        speakerNote = paragraph("Call se pehle start karo. Is mode ke liye PC permission nahi chahiye."); speakerCard.addView(speakerNote);
-        speakerButton = button(speakerCard, "Start speaker mode", true, v -> {
-            stopDiagnostic();
-            send(GuardService.alive && prefs.getBoolean("speakerEnabled", false) ? GuardService.STOP_SPEAKER : GuardService.START_SPEAKER);
+        scroll.setOnApplyWindowInsetsListener((v, insets) -> {
+            if (Build.VERSION.SDK_INT >= 30) {
+                android.graphics.Insets bars = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
+                root.setPadding(dp(20)+bars.left,dp(24)+bars.top,dp(20)+bars.right,dp(24)+bars.bottom);
+            } else {
+                root.setPadding(dp(20),dp(24),dp(20),dp(24));
+            }
+            return insets;
         });
+        scroll.requestApplyInsets();
+        TextView title = text("Call Guard",32,INK,true);
+        root.addView(title);
+        root.addView(text("Android " + Build.VERSION.RELEASE + "  ·  Offline",13,MUTED,false));
+        status = text("READY",16,GREEN,true);
+        status.setGravity(Gravity.CENTER);
+        status.setPadding(dp(12),dp(18),dp(12),dp(18));
+        status.setBackground(shape(PANEL,18,EDGE));
+        add(root,status,20);
 
-        LinearLayout sensorCard = card(root);
-        sensorCard.addView(text("02  Sensor pause", 20, INK, true));
-        sensorCard.addView(paragraph("Advanced option: proximity ke saath rotation, light aur doosre SensorService sensors bhi pause hote hain. Camera/mic ko mute karne ka command nahi chalata."));
-        sensorCard.addView(paragraph("Yeh permanent proximity-only switch nahi hai. Call end hone ke baad pause lagao. Quick Settings ka Sensors Off OFF rakho."));
-        permissionNote = text("Checking permission...", 13, GREEN, true); sensorCard.addView(permissionNote);
-        button(sensorCard, "PC setup / copy command", false, v -> setupDialog());
-        sensorNote = paragraph("PC se ek dafa DUMP permission deni hogi."); sensorCard.addView(sensorNote);
-        pauseButton = button(sensorCard, "Pause sensors", true, v -> {
-            if (!new SensorControl(this).permitted()) { setupDialog(); return; }
-            new AlertDialog.Builder(this).setTitle("Sab SensorService sensors pause honge")
-                    .setMessage("Proximity, auto-rotate, auto-brightness aur motion features ruk sakte hain. Pehle call end karo. Screen par phone ka response aur call audio test karo. Restore sensors se wapas normal hoga.")
-                    .setPositiveButton("Pause", (dialog, which) -> { stopDiagnostic(); send(GuardService.PAUSE); })
-                    .setNegativeButton("Cancel", null).show();
+        LinearLayout audio = card(root);
+        audio.addView(text("Speaker",21,INK,true));
+        speakerState = text("Off",14,MUTED,false);
+        add(audio,speakerState,5);
+        speaker = button(audio,"Enable speaker",true,v -> {
+            boolean on = GuardService.alive && prefs.getBoolean("speakerEnabled",false);
+            if(on) send(GuardService.STOP_SPEAKER); else startAction(GuardService.START_SPEAKER);
         });
-        button(sensorCard, "Restore sensors", false, v -> { stopDiagnostic(); send(GuardService.RESTORE); });
-        checkButton = button(sensorCard, "Refresh sensor status", false, v -> send(GuardService.CHECK));
-        bootCheckbox = new CheckBox(this);
-        bootCheckbox.setText("Restart ke baad sensor pause dobara lagao");
-        bootCheckbox.setTextColor(INK); bootCheckbox.setTextSize(14);
-        bootCheckbox.setChecked(prefs.getBoolean("resumeAfterBoot", false));
-        bootCheckbox.setOnCheckedChangeListener((button, checked) -> prefs.edit().putBoolean("resumeAfterBoot", checked).apply());
-        sensorCard.addView(bootCheckbox);
-        sensorCard.addView(paragraph("Default OFF hai. ON karne par ColorOS mein auto-start allow karna par sakta hai. Yeh option sensor pause ke liye hai; speaker khud start nahi hoga."));
-
-        LinearLayout testCard = card(root);
-        testCard.addView(text("03  Proximity reading", 20, INK, true));
-        diagnosticNote = paragraph("Diagnostic test only. Sensor pause OFF ho to phone ko table par rakh kar reading dekho."); testCard.addView(diagnosticNote);
-        button(testCard, "Read sensor for 10 seconds", false, v -> startDiagnostic());
-
-        button(root, "STOP + RESTORE ALL", true, v -> {
-            stopDiagnostic(); bootCheckbox.setChecked(false); send(GuardService.STOP_ALL);
+        LinearLayout sensor = card(root);
+        sensor.addView(text("Sensors",21,INK,true));
+        sensorState = text("Checking",14,MUTED,false);
+        add(sensor,sensorState,5);
+        sensors = button(sensor,"Pause sensors",true,v -> {
+            if (!new SensorControl(this).permitted()) { permissionDialog(); return; }
+            new AlertDialog.Builder(this).setTitle("Pause all sensors?")
+                .setMessage("Proximity, rotation, brightness and motion may stop. End calls first. Restore before uninstalling.")
+                .setPositiveButton("Pause",(d,w) -> { stopTest(); startAction(GuardService.PAUSE); })
+                .setNegativeButton("Cancel",null).show();
         });
-        button(root, "Open app settings", false, v -> {
-            try { startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName()))); }
-            catch (Exception e) { Toast.makeText(this, "Settings > Apps > Call Guard kholo.", Toast.LENGTH_LONG).show(); }
-        });
-        TextView footer = paragraph("Offline app. Internet, microphone, camera, contacts ya Device Admin permission nahi mangti. DUMP permission system diagnostics tak access deti hai; app usay sirf sensor service ke liye use karti hai.\n\nUninstall se pehle Restore all dabao. Agar restore fail ho, restart-resume OFF karke phone restart karo.");
-        root.addView(footer);
+        setup = button(sensor,"Set up permission",false,v -> permissionDialog());
+        button(sensor,"Refresh status",false,v -> send(GuardService.CHECK));
+        restore = button(root,"Restore all",false,v -> { stopTest(); send(GuardService.STOP_ALL); });
+        LinearLayout diag = card(root);
+        diag.addView(text("Proximity test",18,INK,true));
+        reading = text(proximity == null ? "Not available" : "Not tested",14,MUTED,false);
+        add(diag,reading,5);
+        test = button(diag,"Test sensor",false,v -> { if(testing) stopTest(); else startTest(); });
         refresh();
     }
-
-    private void setupDialog() {
-        new AlertDialog.Builder(this).setTitle("One-time PC permission")
-                .setMessage("1. PC par Google Platform Tools kholo.\n2. Phone mein USB debugging ON karo.\n3. USB lagao aur apne PC ka prompt Allow karo.\n4. Yeh command chalao:\n\n" + GRANT + "\n\n5. App dobara kholo.\n\nYeh Device Admin ya root permission nahi hai. Agar ColorOS deny kare, error share karo.")
-                .setPositiveButton("Copy command", (dialog, which) -> {
-                    getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("PC permission", GRANT));
-                    Toast.makeText(this, "Command copied", Toast.LENGTH_SHORT).show();
-                }).setNegativeButton("Close", null).show();
+    private void permissionDialog() {
+        new AlertDialog.Builder(this).setTitle("PC permission")
+            .setMessage("Connect your phone to a trusted PC with USB debugging and run:\n\n"+GRANT+"\n\nSome firmware blocks this permission.")
+            .setPositiveButton("Copy",(d,w) -> {
+                getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("ADB command",GRANT));
+                Toast.makeText(this,"Copied",Toast.LENGTH_SHORT).show();
+            }).setNegativeButton("Close",null).show();
     }
-
-    private void send(String action) {
-        try { GuardService.action(this, action); }
-        catch (RuntimeException e) { Toast.makeText(this, "ColorOS ne service start nahi ki. App ki battery/background settings check karo.", Toast.LENGTH_LONG).show(); }
-        handler.postDelayed(this::refresh, 200);
-    }
-
-    private final Runnable refreshTick = new Runnable() {
-        @Override public void run() { refresh(); handler.postDelayed(this, 1000); }
-    };
-
-    private void refresh() {
-        if (status == null) return;
-        boolean speaker = GuardService.alive && prefs.getBoolean("speakerEnabled", false);
-        boolean paused = prefs.getBoolean("sensorOwned", false);
-        boolean permission = new SensorControl(this).permitted();
-        boolean uncertain = !paused && prefs.getBoolean("sensorRestoreNeeded", false);
-        status.setText(GuardService.sensorBusy ? "CHECKING SENSOR SERVICE..." : uncertain ? "SENSOR STATE UNVERIFIED - RESTORE OR RESTART" : paused ? "SENSOR PAUSE REPORTED - VERIFY CALL" : speaker ? "SPEAKER MODE READY" : "READY / CONTROLS OFF");
-        speakerButton.setText(speaker ? "Stop speaker mode" : "Start speaker mode");
-        speakerNote.setText(prefs.getString("speakerNote", "Call se pehle start karo. Is mode ke liye PC permission nahi chahiye."));
-        sensorNote.setText(prefs.getString("sensorNote", "PC se ek dafa DUMP permission deni hogi."));
-        permissionNote.setText(Build.VERSION.SDK_INT != 29 ? "Sensor pause: Android 10 required" : permission ? "PC permission: available" : "PC permission: required");
-        pauseButton.setEnabled(!GuardService.sensorBusy && !paused && Build.VERSION.SDK_INT == 29);
-        checkButton.setEnabled(!GuardService.sensorBusy);
-        boolean resume = prefs.getBoolean("resumeAfterBoot", false);
-        if (bootCheckbox.isChecked() != resume) bootCheckbox.setChecked(resume);
-    }
-
-    private void startDiagnostic() {
-        if (prefs.getBoolean("sensorOwned", false) || GuardService.sensorBusy) {
-            diagnosticNote.setText("Pehle Restore sensors karo; pause ke waqt reading nahi milti."); return;
+    private void startAction(String action) {
+        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            pendingAction = action;
+            requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 7);
+            return;
         }
-        stopDiagnostic();
-        if (proximity == null) { diagnosticNote.setText("Android ne proximity sensor report nahi kiya."); return; }
-        diagnosticActive = true; gotReading = false;
-        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-        diagnosticNote.setText("Reading ka intezar... Sensor: " + proximity.getName());
-        boolean registered = sensorManager.registerListener(this, proximity, SensorManager.SENSOR_DELAY_NORMAL);
-        if (!registered) { stopDiagnostic(); diagnosticNote.setText("Sensor listener allow nahi hua. Sensor pause / Sensors Off check karo."); return; }
-        handler.postDelayed(diagnosticTimeout, 10000);
+        send(action);
     }
-    private final Runnable diagnosticTimeout = () -> {
-        if (!gotReading) diagnosticNote.setText("10 seconds mein koi reading nahi mili. Is se akelay hardware fault confirm nahi hota.");
-        stopDiagnostic();
+    @Override public void onRequestPermissionsResult(int code,String[] permissions,int[] results) {
+        super.onRequestPermissionsResult(code,permissions,results);
+        if(code == 7) {
+            String action = pendingAction; pendingAction = null;
+            if(action != null && results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED) send(action);
+            else Toast.makeText(this,"Allow notifications for recovery controls.",Toast.LENGTH_LONG).show();
+        }
+    }
+    private void send(String action) {
+        try { GuardService.action(this,action); }
+        catch(RuntimeException e) { Toast.makeText(this,"Control unavailable on this device.",Toast.LENGTH_LONG).show(); }
+        handler.postDelayed(this::refresh,250);
+    }
+    private void refresh() {
+        if(status == null) return;
+        boolean on = GuardService.alive && prefs.getBoolean("speakerEnabled",false);
+        boolean paused = prefs.getBoolean("sensorOwned",false);
+        boolean uncertain = prefs.getBoolean("sensorRestoreNeeded",false) && !paused;
+        boolean busy = GuardService.sensorBusy;
+        boolean granted = new SensorControl(this).permitted();
+        status.setText(busy ? "CHECKING" : uncertain ? "RESTORE REQUIRED" : paused ? "SENSORS PAUSED" : on ? "SPEAKER READY" : "READY");
+        status.setTextColor(uncertain ? 0xffFBBF24 : GREEN);
+        speaker.setText(on ? "Disable speaker" : "Enable speaker");
+        speakerState.setText(on ? prefs.getString("speakerNote","Ready") : "Off");
+        sensorState.setText(busy ? "Checking…" : paused ? "All sensors paused" : uncertain ? "Restore or restart" : granted ? prefs.getString("sensorNote","Permission granted") : "Permission required");
+        setup.setVisibility(granted ? View.GONE : View.VISIBLE);
+        sensors.setEnabled(!busy && !paused && !uncertain && Build.VERSION.SDK_INT <= 37);
+        restore.setEnabled(!busy);
+        test.setEnabled(proximity != null && !paused && !uncertain && !busy);
+        test.setText(testing ? "Stop test" : "Test sensor");
+    }
+    private final Runnable tick = new Runnable() {
+        @Override public void run() { refresh(); handler.postDelayed(this,700); }
     };
-
-    private void stopDiagnostic() {
-        if (sensorManager != null) sensorManager.unregisterListener(this);
-        diagnosticActive = false;
-        handler.removeCallbacks(diagnosticTimeout);
+    private final Runnable timeout = () -> { if(!gotReading) reading.setText("No reading"); stopTest(); };
+    private void startTest() {
+        if(proximity == null || manager == null) return;
+        gotReading=false; testing=true;
+        reading.setText("Waiting…");
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        if(!manager.registerListener(this,proximity,SensorManager.SENSOR_DELAY_NORMAL)) {
+            reading.setText("Sensor unavailable"); stopTest(); return;
+        }
+        handler.postDelayed(timeout,10000);
+        refresh();
+    }
+    private void stopTest() {
+        if(manager != null) manager.unregisterListener(this);
+        testing=false; handler.removeCallbacks(timeout);
         getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        if(test != null) test.setText("Test sensor");
     }
-
     @Override public void onSensorChanged(SensorEvent event) {
-        if (!diagnosticActive || event.values.length == 0) return;
-        gotReading = true;
-        float distance = event.values[0], max = proximity.getMaximumRange();
-        boolean near = distance < Math.min(max, 5f);
-        diagnosticNote.setText(String.format(Locale.US, "%s / %.2f cm (max %.2f)\n%s", near ? "NEAR" : "FAR", distance, max,
-                near ? "Phone table par aur sensor uncovered ho tab bhi NEAR rahe to obstruction ya fault ka shak hai." : "Ab upar sensor cover/uncover karke dekho reading badalti hai ya nahi."));
+        if(!testing || event.values.length == 0) return;
+        gotReading=true;
+        float value=event.values[0];
+        reading.setText((value < Math.min(proximity.getMaximumRange(),5f) ? "NEAR" : "FAR") + "  ·  " + String.format(java.util.Locale.US,"%.1f cm",value));
     }
-    @Override public void onAccuracyChanged(Sensor sensor, int accuracy) { }
+    @Override public void onAccuracyChanged(Sensor sensor,int accuracy) {}
     @Override protected void onResume() {
-        super.onResume(); handler.post(refreshTick);
-        if (new SensorControl(this).permitted() && !GuardService.sensorBusy) send(GuardService.CHECK);
+        super.onResume(); handler.removeCallbacks(tick); handler.post(tick);
+        if(new SensorControl(this).permitted() && !GuardService.sensorBusy && (Build.VERSION.SDK_INT < 33 || checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)==PackageManager.PERMISSION_GRANTED)) send(GuardService.CHECK);
     }
-    @Override protected void onPause() {
-        handler.removeCallbacks(refreshTick); stopDiagnostic(); super.onPause();
-    }
+    @Override protected void onPause() { handler.removeCallbacks(tick); stopTest(); super.onPause(); }
     @Override protected void onDestroy() { handler.removeCallbacksAndMessages(null); super.onDestroy(); }
-
-    private int dp(int value) { return Math.round(value * getResources().getDisplayMetrics().density); }
-    private GradientDrawable background(int color, int radius) {
-        GradientDrawable result = new GradientDrawable(); result.setColor(color); result.setCornerRadius(dp(radius)); return result;
+    private int dp(int n) { return Math.round(n * getResources().getDisplayMetrics().density); }
+    private LinearLayout column() { LinearLayout l=new LinearLayout(this); l.setOrientation(LinearLayout.VERTICAL); return l; }
+    private GradientDrawable shape(int color,int radius,int border) {
+        GradientDrawable d=new GradientDrawable(); d.setColor(color); d.setCornerRadius(dp(radius)); if(border!=0)d.setStroke(dp(1),border); return d;
     }
-    private TextView text(String value, int size, int color, boolean bold) {
-        TextView view = new TextView(this); view.setText(value); view.setTextSize(size); view.setTextColor(color);
-        view.setTypeface(Typeface.create("sans-serif", bold ? Typeface.BOLD : Typeface.NORMAL));
-        view.setLineSpacing(dp(3), 1f); return view;
+    private TextView text(String value,int size,int color,boolean bold) {
+        TextView t=new TextView(this); t.setText(value); t.setTextColor(color); t.setTextSize(size); t.setTypeface(Typeface.create("sans-serif",bold?Typeface.BOLD:Typeface.NORMAL)); return t;
     }
-    private TextView paragraph(String value) {
-        TextView view = text(value, 14, MUTED, false); view.setPadding(0, dp(10), 0, dp(8)); return view;
+    private void add(LinearLayout parent,View child,int margin) {
+        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2); lp.topMargin=dp(margin); parent.addView(child,lp);
     }
-    private LinearLayout card(LinearLayout parent) {
-        LinearLayout view = new LinearLayout(this); view.setOrientation(LinearLayout.VERTICAL);
-        view.setPadding(dp(18), dp(19), dp(18), dp(16)); view.setBackground(background(Color.WHITE, 20));
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2); lp.setMargins(0, dp(16), 0, 0); parent.addView(view, lp); return view;
+    private LinearLayout card(LinearLayout root) {
+        LinearLayout c=column(); c.setPadding(dp(18),dp(18),dp(18),dp(18)); c.setBackground(shape(PANEL,22,EDGE)); add(root,c,14); return c;
     }
-    private Button button(LinearLayout parent, String value, boolean solid, View.OnClickListener listener) {
-        Button view = new Button(this); view.setText(value); view.setTextSize(14); view.setAllCaps(false);
-        view.setMinHeight(dp(50)); view.setPadding(dp(10), dp(8), dp(10), dp(8));
-        view.setTextColor(solid ? Color.WHITE : GREEN);
-        view.setBackgroundTintList(ColorStateList.valueOf(solid ? GREEN : Color.rgb(232, 240, 234)));
-        view.setOnClickListener(listener);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2); lp.setMargins(0, dp(7), 0, 0); parent.addView(view, lp); return view;
+    private Button button(LinearLayout parent,String label,boolean primary,View.OnClickListener listener) {
+        Button b=new Button(this); b.setText(label); b.setAllCaps(false); b.setTextSize(15); b.setTypeface(Typeface.DEFAULT,Typeface.BOLD);
+        b.setTextColor(primary?BG:INK); b.setMinHeight(dp(52)); b.setPadding(dp(12),dp(9),dp(12),dp(9));
+        b.setBackground(new RippleDrawable(ColorStateList.valueOf(0x33FFFFFF),shape(primary?GREEN:0xff202E40,14,primary?0:EDGE),null));
+        b.setOnClickListener(listener); add(parent,b,9); return b;
     }
 }

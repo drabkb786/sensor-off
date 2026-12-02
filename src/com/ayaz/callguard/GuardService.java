@@ -9,6 +9,8 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.media.AudioManager;
+import android.media.AudioDeviceInfo;
+import android.os.Build;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
@@ -22,12 +24,11 @@ public final class GuardService extends Service {
     public static final String RESTORE = "sensor_restore";
     public static final String CHECK = "sensor_check";
     public static final String STOP_ALL = "stop_all";
-    public static final String BOOT_PAUSE = "boot_pause";
     public static volatile boolean alive;
     public static volatile boolean sensorBusy;
     private static final String CHANNEL = "callguard_controls";
     private static final int NOTIFICATION = 100;
-    // A single process-wide queue serializes sensor changes, including service recreation.
+
     private static final ExecutorService SENSOR_QUEUE = Executors.newSingleThreadExecutor();
     private final Handler handler = new Handler(Looper.getMainLooper());
     private SharedPreferences prefs;
@@ -36,7 +37,7 @@ public final class GuardService extends Service {
     private boolean speakerEnabled;
     private boolean priorSpeaker;
     private boolean changedSpeaker;
-    private int speakerRequests;
+    private boolean routeRequested;
     private int pendingJobs;
     private boolean destroyed;
 
@@ -57,7 +58,7 @@ public final class GuardService extends Service {
         prefs.edit().putBoolean("speakerEnabled", false).apply();
         NotificationManager manager = getSystemService(NotificationManager.class);
         NotificationChannel channel = new NotificationChannel(CHANNEL, "Call Guard controls", NotificationManager.IMPORTANCE_LOW);
-        channel.setDescription("Speaker mode aur sensor restore ke controls");
+        channel.setDescription("Active call controls and recovery");
         manager.createNotificationChannel(channel);
         startForeground(NOTIFICATION, notification());
     }
@@ -66,10 +67,10 @@ public final class GuardService extends Service {
         String action = intent == null ? CHECK : intent.getAction();
         if (START_SPEAKER.equals(action)) startSpeaker();
         else if (STOP_SPEAKER.equals(action)) stopSpeaker();
-        else if (PAUSE.equals(action) || BOOT_PAUSE.equals(action)) sensorJob(PAUSE);
+        else if (PAUSE.equals(action)) sensorJob(PAUSE);
         else if (RESTORE.equals(action)) sensorJob(RESTORE);
         else if (STOP_ALL.equals(action)) {
-            // Prevent opt-in boot reapplication even if restoring is blocked.
+
             prefs.edit().putBoolean("sensorWanted", false).putBoolean("resumeAfterBoot", false).apply();
             stopSpeaker();
             sensorJob(RESTORE);
@@ -81,23 +82,31 @@ public final class GuardService extends Service {
     private void startSpeaker() {
         if (speakerEnabled) return;
         priorSpeaker = audio.isSpeakerphoneOn();
+        routeRequested = false;
         changedSpeaker = false;
-        speakerRequests = 0;
         speakerEnabled = true;
-        prefs.edit().putBoolean("speakerEnabled", true).putString("speakerNote", "Ready. Ab WhatsApp call lagao; awaaz loudspeaker par aa sakti hai.").apply();
-        // Prime the route before a VoIP call, then watch for communication mode.
-        if (audio.getMode() != AudioManager.MODE_IN_CALL && !priorSpeaker) requestSpeaker();
+        prefs.edit().putBoolean("speakerEnabled", true).putString("speakerNote", "Ready for VoIP call").apply();
+
+        if (Build.VERSION.SDK_INT < 31 && audio.getMode() != AudioManager.MODE_IN_CALL && !priorSpeaker) requestSpeaker();
         handler.removeCallbacks(speakerTick);
         handler.post(speakerTick);
     }
 
     private void requestSpeaker() {
         try {
-            audio.setSpeakerphoneOn(true);
-            changedSpeaker = true;
-            speakerRequests++;
+            if (Build.VERSION.SDK_INT >= 31) {
+                for (AudioDeviceInfo device : audio.getAvailableCommunicationDevices()) {
+                    if (device.getType() == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER) {
+                        changedSpeaker = audio.setCommunicationDevice(device);
+                        return;
+                    }
+                }
+            } else {
+                audio.setSpeakerphoneOn(true);
+                changedSpeaker = true;
+            }
         } catch (RuntimeException e) {
-            prefs.edit().putString("speakerNote", "Speaker routing ColorOS ne allow nahi ki.").apply();
+            prefs.edit().putString("speakerNote", "Speaker route unavailable").apply();
         }
     }
 
@@ -106,21 +115,20 @@ public final class GuardService extends Service {
             if (!speakerEnabled || destroyed) return;
             int mode = audio.getMode();
             if (mode == AudioManager.MODE_IN_CALL) {
-                prefs.edit().putString("speakerNote", "SIM call ka speaker system control karta hai. Call screen se speaker select karo.").apply();
+                prefs.edit().putString("speakerNote", "SIM call: use the call screen").apply();
             } else if (mode == AudioManager.MODE_IN_COMMUNICATION) {
-                if (!audio.isSpeakerphoneOn()) {
-                    if (speakerRequests >= 20) {
-                        stopSpeaker();
-                        prefs.edit().putString("speakerNote", "Call app route baar baar badal rahi hai. Speaker mode rok diya; sensor mode test karo.").apply();
-                        settle();
-                        return;
-                    }
-                    requestSpeaker();
-                    prefs.edit().putString("speakerNote", "Speaker request bheji. Call ki awaaz aur screen check karo.").apply();
-                } else prefs.edit().putString("speakerNote", "Phone speaker ON report kar raha hai. Awaaz aur screen khud check karo.").apply();
+                if (!routeRequested) {
+                    routeRequested = true;
+                    if (!audio.isSpeakerphoneOn()) requestSpeaker();
+                }
+                prefs.edit().putString("speakerNote", audio.isSpeakerphoneOn() ? "Speaker active" : "Call app controls audio").apply();
             } else {
-                speakerRequests = 0;
-                prefs.edit().putString("speakerNote", "Ready. WhatsApp call ka intezar hai.").apply();
+                if (Build.VERSION.SDK_INT >= 31 && changedSpeaker) {
+                    try { audio.clearCommunicationDevice(); } catch (RuntimeException ignored) { }
+                    changedSpeaker = false;
+                }
+                routeRequested = false;
+                prefs.edit().putString("speakerNote", "Ready for VoIP call").apply();
             }
             handler.postDelayed(this, 1000);
         }
@@ -129,53 +137,56 @@ public final class GuardService extends Service {
     private void stopSpeaker() {
         speakerEnabled = false;
         handler.removeCallbacks(speakerTick);
-        if (changedSpeaker && audio.getMode() != AudioManager.MODE_IN_CALL) {
-            try { audio.setSpeakerphoneOn(priorSpeaker); } catch (RuntimeException ignored) { }
+        if (changedSpeaker && (Build.VERSION.SDK_INT >= 31 || audio.getMode() != AudioManager.MODE_IN_CALL)) {
+            try {
+                if (Build.VERSION.SDK_INT >= 31) audio.clearCommunicationDevice();
+                else audio.setSpeakerphoneOn(priorSpeaker);
+            } catch (RuntimeException ignored) { }
         }
         changedSpeaker = false;
-        prefs.edit().putBoolean("speakerEnabled", false).putString("speakerNote", "Speaker mode stopped.").apply();
+        prefs.edit().putBoolean("speakerEnabled", false).putString("speakerNote", "Speaker off.").apply();
     }
 
     private void sensorJob(String operation) {
         if (PAUSE.equals(operation)) {
             int mode = audio.getMode();
             if (mode == AudioManager.MODE_IN_CALL || mode == AudioManager.MODE_IN_COMMUNICATION) {
-                prefs.edit().putString("sensorNote", "Pehle call end karo, phir sensor pause lagao.").apply();
+                prefs.edit().putString("sensorNote", "End the call first.").apply();
                 return;
             }
         }
         if (!sensors.permitted()) {
-            if (prefs.getBoolean("sensorOwned", false) || prefs.getBoolean("sensorRestoreNeeded", false)) prefs.edit().putString("sensorNote", "Permission nahi hai. Restore ke liye PC command ya phone restart use karo.").apply();
-            else prefs.edit().putString("sensorNote", "Sensor mode ke liye PC se DUMP permission chahiye.").apply();
+            if (prefs.getBoolean("sensorOwned", false) || prefs.getBoolean("sensorRestoreNeeded", false)) prefs.edit().putString("sensorNote", "Permission missing. Restore or restart.").apply();
+            else prefs.edit().putString("sensorNote", "PC permission required.").apply();
             return;
         }
         pendingJobs++;
         sensorBusy = true;
-        prefs.edit().putString("sensorNote", "Sensor service check ho rahi hai...").apply();
+        prefs.edit().putString("sensorNote", "Checking sensors…").apply();
         if (RESTORE.equals(operation)) prefs.edit().putBoolean("sensorWanted", false).apply();
         SENSOR_QUEUE.execute(() -> {
             String note;
             try {
                 SensorState state;
                 if (PAUSE.equals(operation)) {
-                    // Recheck immediately before mutating, after any queued operation.
+
                     int mode = audio.getMode();
-                    if (mode == AudioManager.MODE_IN_CALL || mode == AudioManager.MODE_IN_COMMUNICATION) throw new Exception("Pehle call end karo, phir sensor pause lagao.");
+                    if (mode == AudioManager.MODE_IN_CALL || mode == AudioManager.MODE_IN_COMMUNICATION) throw new Exception("End the call first.");
                     state = sensors.pause();
                     prefs.edit().putBoolean("sensorWanted", true).apply();
                 } else if (RESTORE.equals(operation)) state = sensors.restore();
                 else state = sensors.inspect();
                 if (state.mode == SensorState.Mode.OUR_PAUSE) {
                     prefs.edit().putBoolean("sensorOwned", true).putBoolean("sensorRestoreNeeded", true).apply();
-                    note = "PAUSED: proximity, rotation aur light sensors. Ab call test karo. Yeh sirf proximity ka switch nahi hai.";
+                    note = "All SensorService sensors paused.";
                 } else if (state.mode == SensorState.Mode.NORMAL) {
                     prefs.edit().putBoolean("sensorOwned", false).putBoolean("sensorWanted", false).putBoolean("sensorRestoreNeeded", false).apply();
-                    note = state.privacyEnabled ? "Sensor service NORMAL hai, lekin Sensors Off tile ON hai. Usay OFF karo." : "Sensor service NORMAL hai. Sensor pause off hai.";
+                    note = state.privacyEnabled ? "Sensors Off tile is on." : "Sensors normal.";
                 } else {
                     prefs.edit().putBoolean("sensorOwned", false).putBoolean("sensorWanted", false).apply();
                     note = SensorControl.problem(state);
                 }
-            } catch (Exception e) { note = e.getMessage() == null ? "Command fail hui. Restore ya restart use karo." : e.getMessage(); }
+            } catch (Exception e) { note = e.getMessage() == null ? "Command failed. Restore or restart." : e.getMessage(); }
             prefs.edit().putString("sensorNote", note).apply();
             handler.post(() -> {
                 pendingJobs--;
@@ -195,7 +206,7 @@ public final class GuardService extends Service {
         PendingIntent stop = PendingIntent.getService(this, 2, new Intent(this, GuardService.class).setAction(STOP_ALL), PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
         return new Notification.Builder(this, CHANNEL).setSmallIcon(R.drawable.ic_notification)
                 .setContentTitle("Call Guard").setContentText(text).setContentIntent(open)
-                .setOngoing(true).setOnlyAlertOnce(true).setVisibility(Notification.VISIBILITY_PUBLIC)
+                .setOngoing(true).setOnlyAlertOnce(true).setVisibility(Notification.VISIBILITY_PRIVATE)
                 .addAction(new Notification.Action.Builder(null, "Restore all", stop).build()).build();
     }
 

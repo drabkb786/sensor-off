@@ -1,0 +1,43 @@
+name: Android CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+      - run: sdkmanager 'platforms;android-36' 'build-tools;36.0.0'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.13'
+      - name: Sensor parser tests
+        run: |
+          mkdir -p /tmp/callguard-tests
+          javac -d /tmp/callguard-tests src/com/ayaz/callguard/SensorState.java tests/SensorStateTest.java
+          java -cp /tmp/callguard-tests SensorStateTest
+      - name: Build and lint
+        run: gradle --no-daemon assembleDebug lintDebug
+      - name: Verify APK
+        run: |
+          mkdir -p dist
+          cp build/outputs/apk/debug/*.apk dist/CallGuard-v2.0-test.apk
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose dist/CallGuard-v2.0-test.apk
+          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging dist/CallGuard-v2.0-test.apk
+          (cd dist && sha256sum *.apk > SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CallGuard-v2.0-test
+          path: dist/
+          if-no-files-found: error
+          retention-days: 30

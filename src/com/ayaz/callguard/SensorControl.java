@@ -11,7 +11,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.concurrent.TimeUnit;
 
-/** Fixed SensorService commands only. No shell strings, root or reflection. */
+
 public final class SensorControl {
     private static final int OUTPUT_LIMIT = 256 * 1024;
     private final Context context;
@@ -23,23 +23,23 @@ public final class SensorControl {
     }
 
     public SensorState inspect() throws Exception {
-        if (!permitted()) throw new Exception("PC se DUMP permission abhi nahi mili.");
+        if (!permitted()) throw new Exception("PC permission required.");
         return SensorState.parse(run());
     }
 
     public SensorState pause() throws Exception {
-        if (Build.VERSION.SDK_INT != 29) throw new Exception("Sensor mode sirf Android 10 ke liye banaya gaya hai.");
+        if (Build.VERSION.SDK_INT < 28 || Build.VERSION.SDK_INT > 37) throw new Exception("Sensor pause unavailable on this Android version.");
         SensorState before = inspect();
-        if (before.privacyEnabled) throw new Exception("Quick Settings ka Sensors Off button pehle OFF karo.");
+        if (before.privacyEnabled) throw new Exception("Turn off the system Sensors Off tile first.");
         if (before.mode == SensorState.Mode.OUR_PAUSE) return before;
         if (before.mode != SensorState.Mode.NORMAL) throw new Exception(problem(before));
-        // Keep a recovery notice if a command changes state but its verification times out.
+
         GuardService.prefs(context).edit().putBoolean("sensorRestoreNeeded", true).commit();
         run("restrict", SensorState.MARKER);
         SensorState after = inspect();
         if (after.mode != SensorState.Mode.OUR_PAUSE) {
-            // Never silently report success or clear an unrelated restriction.
-            throw new Exception("Pause verify nahi hua. Restore dabao; zarurat par phone restart karo.");
+
+            throw new Exception("Pause not verified. Restore or restart.");
         }
         return after;
     }
@@ -53,15 +53,15 @@ public final class SensorControl {
         if (before.mode != SensorState.Mode.OUR_PAUSE) throw new Exception(problem(before));
         run("enable");
         SensorState after = inspect();
-        if (after.mode != SensorState.Mode.NORMAL) throw new Exception("Restore verify nahi hua. Phone restart karo.");
+        if (after.mode != SensorState.Mode.NORMAL) throw new Exception("Restore not verified. Restart phone.");
         GuardService.prefs(context).edit().putBoolean("sensorRestoreNeeded", false).apply();
         return after;
     }
 
     public static String problem(SensorState state) {
-        if (state.mode == SensorState.Mode.DENIED) return "ColorOS ne command deny ki. Permission command check karo.";
-        if (state.mode == SensorState.Mode.OTHER_MODE) return "Sensor service kisi aur tool ke mode mein hai. Us tool se restore karo.";
-        return "Is ColorOS build par sensor status verify nahi ho saka. Koi change nahi kiya.";
+        if (state.mode == SensorState.Mode.DENIED) return "Firmware denied sensor access.";
+        if (state.mode == SensorState.Mode.OTHER_MODE) return "Another tool owns the sensor restriction.";
+        return "Sensor state unsupported or unverified.";
     }
 
     private String run(String... extra) throws Exception {
@@ -87,15 +87,15 @@ public final class SensorControl {
         if (!finished) {
             process.destroyForcibly();
             reader.join(500);
-            throw new Exception("Sensor command timeout. Restore ya restart karo.");
+            throw new Exception("Sensor command timed out. Restore or restart.");
         }
         reader.join(1000);
-        if (reader.isAlive() || failed[0]) throw new Exception("Sensor response parhna mumkin nahi hua. Restore ya restart karo.");
+        if (reader.isAlive() || failed[0]) throw new Exception("Sensor response unavailable. Restore or restart.");
         String text = new String(output.toByteArray(), StandardCharsets.UTF_8);
         if (text.contains("Permission Denial") || text.contains("Permission denied")) {
-            throw new Exception("Command permission deny hui. PC setup command dobara check karo.");
+            throw new Exception("Sensor permission denied.");
         }
-        if (process.exitValue() != 0) throw new Exception("Sensor command supported nahi, ya ColorOS ne block ki.");
+        if (process.exitValue() != 0) throw new Exception("Firmware does not support this command.");
         return text;
     }
 }

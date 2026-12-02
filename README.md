@@ -1,193 +1,72 @@
-# Call Guard — OPPO A15
+<div align="center">
 
-An experimental call-screen workaround for OPPO A15 CPH2185, ColorOS 7.2,
-Android 10. Version **1.0-test** · Package `com.ayaz.callguard`.
+<img src="docs/hero.svg" width="100%" alt="Call Guard — Minimal Android call controls">
 
-## Download APK
+[![Android](https://img.shields.io/badge/Android-9%E2%80%9317%20target-38D9A0?logo=android&labelColor=0B1019)](#compatibility)
+[![Java](https://img.shields.io/badge/Java-17-38D9A0?labelColor=0B1019)](#build)
+[![Android CI](https://github.com/drabkb786/sensor-off/actions/workflows/android.yml/badge.svg)](https://github.com/drabkb786/sensor-off/actions/workflows/android.yml)
+[![Testing](https://img.shields.io/badge/Version-2.0%20test-FBBF24?labelColor=0B1019)](#compatibility)
 
-### [Download CallGuard-A15-v1.0-test.apk](https://github.com/drabkb786/sensor-off/raw/refs/heads/main/apk/CallGuard-A15-v1.0-test.apk)
+[![Get APK](https://img.shields.io/badge/GET%20APK-GitHub%20Actions-38D9A0?style=for-the-badge&logo=android&labelColor=0B1019)](https://github.com/drabkb786/sensor-off/actions/workflows/android.yml)
+[![Report a bug](https://img.shields.io/badge/REPORT-Bug-26364A?style=for-the-badge&logo=github)](https://github.com/drabkb786/sensor-off/issues)
 
-Phone par upar wala link kholo, APK download karke install karo. Sensor mode
-ke liye neeche diya gaya one-time PC setup bhi zaroori hai.
+**Minimal controls. No accounts. No internet.**
 
-- [View APK in the repository](apk/CallGuard-A15-v1.0-test.apk)
-- [Download Windows setup helper](https://github.com/drabkb786/sensor-off/raw/refs/heads/main/Enable-Sensor-Mode.cmd)
-- [Validation record](VALIDATION.md) · [Build information](BUILD-INFO.json) · [APK checksum](apk/SHA256SUMS)
+</div>
 
-**Test build:** compilation, APK signature, manifest and sensor-state parser
-checks passed. Screen, audio and sensor recovery on the target phone remain
-unverified. A reported ColorOS ADB permission-grant error is documented below.
-This app does **not** fake a wired headset or permanently disable only the
-proximity sensor. Sensor pause affects **all SensorService sensors**.
+<img src="docs/interface.svg" width="100%" alt="Call Guard interface concept: speaker, sensors, restore and proximity test">
 
-APK size: **45,608 bytes**. SHA-256:
+## Features
 
-```text
-7d1086bbcf8088a8c3320341f7a433009020a96bacde88b312694272633202e5
+| Control | Function |
+| --- | --- |
+| Speaker | Requests a VoIP speaker route using the appropriate Android audio API. The calling app/system can override it. |
+| Sensors | Optional, privileged SensorService pause and verified restore on supported firmware. Pauses all SensorService sensors, not proximity alone. |
+| Proximity test | Live near/far reading, if available. |
+| Restore all | Stops speaker requests and restores this app's own sensor restriction. |
+
+## Download
+
+Open the [latest successful Android CI run](https://github.com/drabkb786/sensor-off/actions/workflows/android.yml) and download the **CallGuard-v2.0-test** artifact while available (GitHub login required). Extract the APK and install. The old v1.0 APK remains in [apk/](apk/) as a legacy build.
+
+CI uses a test signing key. It may differ from your installed APK. Restore all before uninstalling an older build or changing signing keys.
+
+## Compatibility
+
+Android 9–17 (API 28–37) is the intended runtime range; v2 compiles against API 36 and targets API 36. Installation and call behavior still require device verification. No claim of full Android 9–17 hardware testing is made.
+
+- Android 9–11: legacy speaker API.
+- Android 12+: communication device API.
+- Android 13+: notification permission for recovery controls.
+- Android 14+: typed foreground service.
+- Android 17: compatibility target only; test on real devices.
+
+Sensor pause requires explicit ADB DUMP permission and compatible system diagnostics. OEM builds may refuse it, and third-party apps cannot guarantee proximity or SIM/VoIP routing control.
+
+## Setup
+
+The normal speaker and proximity controls require no PC. For optional sensor pause, use a trusted computer with USB debugging enabled and run:
+
+```sh
+adb shell pm grant com.ayaz.callguard android.permission.DUMP
 ```
 
-## What is in the app
+If permission or state verification fails, the app cannot safely pause sensors. Restore before uninstalling. If recovery is unavailable, restart the phone; boot reapplication is disabled in v2. See [recovery details](docs/RECOVERY.md).
 
-| Control | What it does | Limit |
-| --- | --- | --- |
-| Speaker mode | Requests loudspeaker routing before/during a VoIP call. | WhatsApp or ColorOS may override it. It does not emulate a plugged-in headset. SIM-call routing is not forced. |
-| Sensor pause | Tries Android 10 SensorService's restricted mode after a one-time ADB grant. | Pauses **all SensorService sensors**, including proximity, light, rotation and motion. It is not a proximity-only switch. ColorOS may block it. |
-| Restore sensors / Restore all | Verifies and clears this app's own restriction. Restore all also stops speaker mode and disables boot resume. | It refuses to overwrite an unknown restriction from another tool. |
-| Restart resume | Optionally tries to apply sensor pause after a reboot. | OFF by default; needs OEM auto-start support. This is software reapplication, not a permanent hardware change. |
-| Proximity reading | Reads the proximity sensor for ten seconds. | Diagnostic only; no recalibration or repair. |
+## Build
 
-No Device Admin, root, Shizuku, overlay, accessibility service, microphone,
-camera, contacts, storage or Internet permission is requested. The optional
-`DUMP` development permission can access system diagnostic data; this app
-only invokes fixed SensorService commands and does not upload or save raw
-system dumps.
+Java 17, Android SDK 36, Gradle 8.13.
 
-## Pehla test — phone par
-
-1. `CallGuard-A15-v1.0-test.apk` install karo. Agar installer kahe to apne
-   file manager/browser ke liye install permission allow karo.
-2. Quick Settings ka **Sensors Off OFF** rakho. Is Android developer tile
-   se microphone mute ho sakta hai; app ka sensor mode alag command hai.
-3. App mein **Start speaker mode** dabao, phir WhatsApp voice call lagao.
-   Speaker par call sab ko sunai de sakti hai.
-4. Screen, incoming awaaz aur apni microphone awaaz teenon check karo.
-   Sirf app ka “speaker ON” status success ka proof nahi hai.
-5. **Stop speaker mode** dabao. Agar screen ab bhi black ho, tumhari tested
-   wired handsfree laga kar call end karo; phir sensor mode try karo.
-
-## Sensor mode — PC se sirf ek dafa setup
-
-1. Pehle APK install karna zaroori hai.
-2. PC par Google's [SDK Platform Tools](https://developer.android.com/tools/releases/platform-tools)
-   ka Windows download extract karo. Android Studio ki zarurat nahi.
-3. Phone ke Developer options mein **USB debugging ON** karo. Sirf USB
-   debugging chahiye; OEM unlocking/bootloader/root ki zarurat nahi.
-4. Apne PC se USB connect karo. Phone par apne PC ka USB-debugging prompt
-   allow karo. Ek hi physical Android phone connected rakho.
-5. `Enable-Sensor-Mode.cmd` ko `adb.exe` ke paas rakh kar double-click karo.
-   Ya PowerShell ko platform-tools folder mein khol kar commands chalao:
-
-   ```powershell
-   .\adb.exe devices
-   .\adb.exe -d shell pm grant com.ayaz.callguard android.permission.DUMP
-   ```
-
-6. `unauthorized` ho to phone unlock karke USB prompt accept karo. Agar
-   ColorOS permission deny kare to neeche troubleshooting dekho. Setup script
-   phone par run nahi hoti; yeh Windows PC ki file hai.
-7. Call Guard dobara kholo. **PC permission: available** dikhna chahiye.
-   USB debugging band karke cable hata sakte ho; app ko roz PC nahi chahiye.
-   AOSP par permission reboot ke baad rehti hai; reinstall ya OEM policy
-   isay reset kar sakti hai.
-
-## ColorOS: DUMP permission grant fails
-
-Reported on the target phone while granting the permission:
-
-```text
-Neither user 2000 nor current process has android.permission.GRANT_RUNTIME_PERMISSIONS
+```sh
+gradle assembleDebug
 ```
 
-This means the ADB shell was blocked from granting the permission. It does
-not show that sensor pause has succeeded. OPPO/OnePlus permission-monitoring
-settings can limit ADB privileges; see the [official Shizuku troubleshooting
-guide](https://shizuku.rikka.app/guide/setup/).
+The build produces a debug APK. No signing keys are stored in this repository.
 
-1. Phone par **Settings → Additional Settings → Developer options** kholo.
-2. Agar option available ho to **Disable permission monitoring ON** karo;
-   agar naam **Permission monitoring** ho to usay OFF karo. Naam/build ke
-   hisaab se option mukhtalif ya unavailable ho sakta hai. Yeh developer
-   setting ADB restrictions ko relax karti hai; apna trusted PC use karo.
-3. Tamam calls end karke platform-tools folder mein commands chalao:
+## Privacy
 
-   ```powershell
-   .\adb.exe -d shell am force-stop com.ayaz.callguard
-   .\adb.exe -d shell pm grant com.ayaz.callguard android.permission.DUMP
-   ```
+No network, microphone, camera, contacts, overlay or accessibility permission. SensorService diagnostics are only used locally for fixed commands and state verification. No raw dumps are persisted or uploaded.
 
-4. App dobara khol kar **PC permission: available** verify karo. Grant ke
-   baad permission monitoring ko pehli setting par wapas karo aur status
-   dobara check karo. Setup ke baad USB debugging OFF kar sakte ho.
-5. Agar option na mile ya error baqi ho to sensor mode is firmware par abhi
-   available nahi hai. Device Admin is restriction ko door nahi karta.
+## Status
 
-This workaround has **not yet been confirmed successful on this phone**.
-
-## Sensor pause ka test
-
-1. Pehle tamam calls end karo aur speaker mode stop karo.
-2. **Restart ke baad sensor pause dobara lagao** ko pehle test mein OFF rakho.
-3. **Pause sensors** dabao. Auto-rotation, auto-brightness aur sensor-based
-   features ruk sakte hain. Confirmation par Pause select karo.
-4. Sirf jab app mein **PAUSED** ka verified service status aaye, nayi
-   WhatsApp call test karo. Screen aur dono taraf ki awaaz check karo.
-   Pause ke baad bhi app/ColorOS ka call behavior verify karna zaroori hai.
-5. Kaam ho jaye to **STOP + RESTORE ALL** dabao. Sensor status NORMAL hona
-   chahiye. Phir rotation, light aur normal calling check karo.
-
-The command targets Android's SensorService, not the camera or microphone
-privacy services. That is a code-level distinction, not a claim that the
-entire calling stack has been tested on this OPPO firmware.
-
-## Reboot, recovery and removal
-
-- If the test works and the broad sensor pause is acceptable, the boot-resume
-  checkbox can reapply it after restart. ColorOS may require auto-start and
-  background-running settings; exact menus differ by build.
-- If the app stops responding, switch boot resume OFF and restart the phone.
-  SensorService's restricted mode is held in memory and normally resets on
-  restart. If the app is still paused after restarting, reopen it and Restore.
-- If needed, the PC recovery sequence below stops this app and then restores
-  SensorService. Run the `enable` command only if the mode output contains
-  **`RESTRICTED : __ayaz_callguard_pause_v1__`**, identifying this app's pause:
-
-  ```powershell
-  .\adb.exe -d shell am force-stop com.ayaz.callguard
-  .\adb.exe -d shell dumpsys sensorservice
-  .\adb.exe -d shell dumpsys sensorservice enable
-  ```
-
-- Restore sensors **before** uninstalling. An already-issued system
-  restriction can outlive the app process or its removal until restored or
-  restarted. Uninstall alone is not a reliable undo action.
-- To revoke the optional permission after restoring:
-
-  ```powershell
-  .\adb.exe -d shell pm revoke com.ayaz.callguard android.permission.DUMP
-  ```
-
-## Developer build
-
-`src/` contains the Java source; `res/` and `AndroidManifest.xml` define the
-app. The project uses no third-party runtime libraries. The build script is
-for Linux and needs Python 3, Java 17 and `keytool`:
-
-```bash
-python3 build.py --fetch-tools
-```
-
-It downloads Google's API 29 platform and build tools 34, plus Eclipse ECJ
-3.26.0, then compiles resources/Java/DEX, runs parser tests, aligns, signs and
-verifies the APK. The `--tools-dir` option can use already-downloaded tools.
-
-The repository excludes the signing key and password. Keep `.signing/`
-private and backed up if you create your own builds. A clean source build
-generates a different local key; it cannot update an existing installation
-signed with the original key. Restore sensors before removing an old install.
-
-## Evidence for the implementation
-
-- Android 10 [SensorService.cpp](https://android.googlesource.com/platform/frameworks/native/+/refs/tags/android-10.0.0_r1/services/sensorservice/SensorService.cpp):
-  `dump` checks `android.permission.DUMP`; `restrict` disables SensorService
-  sensors and sets a package filter; `enable` restores normal mode.
-- Android 10 [framework manifest](https://android.googlesource.com/platform/frameworks/base/+/refs/tags/android-10.0.0_r1/core/res/AndroidManifest.xml):
-  DUMP is a signature/privileged/development permission, permitting an ADB
-  development grant on stock Android. Device Admin is not the same privilege.
-- [AudioManager](https://developer.android.com/reference/android/media/AudioManager#setSpeakerphoneOn(boolean)):
-  speakerphone routing API. It does not provide a guarantee about WhatsApp's
-  proximity handling or this OEM's firmware.
-- [Sensors Off](https://source.android.com/docs/core/interaction/sensors/sensors-off):
-  the developer quick-settings tile also affects microphone/camera access.
-
-The OPPO-specific behavior, including whether it permits `dumpsys` from the
-app after the ADB grant, is **unverified until tested on the actual phone**.
+Public testing version. Build checks and device behavior are separate. Report the Android version, phone model and exact issue when testing.

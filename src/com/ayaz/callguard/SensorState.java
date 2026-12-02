@@ -3,7 +3,7 @@ package com.ayaz.callguard;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-/** Parses only SensorService's operating-mode line, never arbitrary log text. */
+
 public final class SensorState {
     public static final String MARKER = "__ayaz_callguard_pause_v1__";
     public enum Mode { NORMAL, OUR_PAUSE, OTHER_MODE, UNKNOWN, DENIED }
@@ -28,7 +28,7 @@ public final class SensorState {
             if ("NORMAL".equals(m.group(1))) mode = Mode.NORMAL;
             else if ("RESTRICTED".equals(m.group(1)) && MARKER.equals(m.group(2) == null ? "" : m.group(2).trim())) mode = Mode.OUR_PAUSE;
             else mode = Mode.OTHER_MODE;
-            // Conflicting/repeated operating mode lines are not trustworthy.
+
             if (m.find()) mode = Mode.UNKNOWN;
         }
         return new SensorState(mode, PRIVACY.matcher(text).find());
